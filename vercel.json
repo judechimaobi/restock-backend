@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "builds": [{ "src": "index.js", "use": "@vercel/node" }],
+  "rewrites": [
+    { "source": "/(.*)", "destination": "/" },
+    { "source": "/routes/auth", "destination": "routes/auth" },
+    { "source": "/routes/server", "destination": "routes/server" },
+    { "source": "/routes/admin-routes", "destination": "routes/admin-routes" }
+  ]
+}

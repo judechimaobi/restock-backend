@@ -1,0 +1,72 @@
+.vercel
+
+# Node modules
+node_modules/
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# OS-specific
+.DS_Store
+Thumbs.db
+
+# Environment files
+.env
+.env.*     # Useful if you have .env.local, .env.development, etc.
+
+# Build output
+dist/
+build/
+out/
+coverage/
+.expo/
+.expo-shared/
+
+# Expo/React Native specific
+android/
+ios/
+*.keystore
+*.jks
+
+# IDE/editor folders
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+
+# Testing
+jest-coverage/
+coverage/
+
+# Cache
+.cache/
+npm-cache/
+.yarn-cache/
+.pnp.*
+.next/
+expo-debug.log
+
+# TypeScript
+*.tsbuildinfo
+
+# Misc
+*.pem
+*.key
+*.crt
+*.p12
+*.mobileprovision
+
+# Mac security quarantine info
+.AppleDouble
+.LSOverride
+
+# Firebase / Google
+google-services.json
+GoogleService-Info.plist
