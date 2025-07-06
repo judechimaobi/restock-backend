@@ -819,6 +819,82 @@ router.get('/all-orders', async (req, res) => {
 
 
 
+// PATCH /orders/:id/status
+router.patch('/orders/:id/status', async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
+
+  const ALLOWED = ['pending','processing','shipped','delivered','cancelled','refunded'];
+  if (!ALLOWED.includes(status)) {
+    return res.status(400).json({ error: 'Invalid order status' });
+  }
+
+  try {
+    const updateResult = await req.db.query(
+      'UPDATE orders SET status = ? WHERE order_id = ?',
+      [status, id]
+    );
+
+    if (updateResult.affectedRows === 0) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    const rows = await req.db.query(
+      'SELECT status FROM orders WHERE order_id = ?',
+      [id]
+    );
+    console.log(rows);
+    const row = rows[0];
+    res.json({ id, newStatus: row.status });
+  } catch (err) {
+    console.error('Order-status route error:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+
+
+
+// router.patch('/orders/:id/status', async (req, res) => {
+//   const { id } = req.params;
+//   const { status } = req.body;
+
+//   const ALLOWED = ['pending','processed','shipped','delivered','cancelled','refunded'];
+//   if (!ALLOWED.includes(status)) {
+//     return res.status(400).json({ error: 'Invalid order status' });
+//   }
+
+//   try {
+//     // Update
+//     const [updateInfo] = await req.db.query(
+//       'UPDATE orders SET status = ? WHERE order_id = ?',
+//       [status, id]
+//     );
+//     if (updateInfo.affectedRows === 0) {
+//       return res.status(404).json({ error: 'Order not found' });
+//     }
+
+//     console.error(updateInfo);
+
+//     // Read back the new value
+//     const rows = await req.db.query(
+//       'SELECT status FROM orders WHERE order_id = ?',
+//       [id]
+//     );
+//     const row = rows[0];
+
+//     res.json({ id, newStatus: row.status });
+//   } catch (err) {
+//     console.error('Order‑status route error:', err);
+//     res.status(500).json({ error: 'Server error' });
+//   }
+// });
+
+
+
+
+
+
 
 
 // STATS ENDPOINTS
@@ -1192,13 +1268,6 @@ router.patch('/availability/:table/:id', async (req, res) => {
     res.status(500).json({ error: 'Server error' });
   }
 });
-
-
-
-
-
-
-
 
 
 module.exports = router;
