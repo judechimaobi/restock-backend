@@ -403,6 +403,49 @@ router.post("/add-product-type", async (req, res) => {
 
 
 
+
+// GET /producttypes?ids=1,2,3           THIS MUST COME FIRST BEFORE /producttypes/:product_id
+
+router.get('/producttypes/bulk', async (req, res) => {
+  // read ids from the query‑string
+  const raw = req.query.ids || '';
+  const typeIds = raw.split(',').map(n => parseInt(n.trim(), 10)).filter(n => !isNaN(n));
+
+  if (typeIds.length === 0) {
+    return res.status(400).send('Invalid type IDs');
+  }
+
+  // build IN (…) placeholders
+  const placeholders = typeIds.map(() => '?').join(',');
+  const query = `
+    SELECT
+      pt.type_id,
+      pt.name AS type_name,
+      pt.sku,
+      pt.discount,
+      pt.local_name,
+      pt.image_url,
+      inv.quantity,
+      inv.price,
+      pt.unit
+    FROM producttypes pt
+    LEFT JOIN inventory inv ON pt.type_id = inv.type_id
+    WHERE pt.type_id IN (${placeholders})
+  `;
+
+  try {
+    const rows = await req.db.query(query, typeIds);
+    if (rows.length === 0) return res.status(404).send('No product types found');
+    res.json(rows);
+  } catch (err) {
+    console.error('bulk GET failed:', err);
+    res.status(500).send('Server error');
+  }
+});
+
+
+
+
 // New Endpoint: Retrieve producttypes by Product ID
 router.get('/producttypes/:product_id', async (req, res) => {
   try {
@@ -445,6 +488,126 @@ router.get('/producttypes/:product_id', async (req, res) => {
     res.status(500).send('Server Error');
   }
 });
+
+
+
+
+
+
+
+
+
+
+
+
+// router.get('/producttypes/bulk', async (req, res) => {
+//   try {
+//     if (!req.query.ids) {
+//       return res.status(400).send('You must supply ?ids=1,2,3');
+//     }
+
+//     const typeIds = req.query.ids
+//       .split(',')
+//       .map(n => parseInt(n.trim(), 10))
+//       .filter(n => !isNaN(n));
+
+//     if (typeIds.length === 0) {
+//       return res.status(400).send('Invalid type IDs');
+//     }
+
+//     // Create ?,?,?… placeholders the same length as typeIds
+//     const placeholders = typeIds.map(() => '?').join(',');
+
+//     const query = `
+//       SELECT
+//         pt.type_id,
+//         pt.name        AS type_name,
+//         pt.sku,
+//         pt.discount,
+//         pt.local_name,
+//         pt.image_url,
+//         inv.quantity,
+//         inv.price,
+//         pt.unit         AS unit
+//       FROM producttypes pt
+//       LEFT JOIN inventory inv ON pt.type_id = inv.type_id
+//       WHERE pt.type_id IN (${placeholders})
+//     `;
+
+//     /* ---------- 3. Execute & respond ---------- */
+//     const [results] = await req.db.query(query, typeIds);
+
+//     if (results.length === 0) {
+//       return res.status(404).send('No product types found for the given type IDs');
+//     }
+
+//     res.json(results);
+//   } catch (err) {
+//     console.error('Error fetching product types:', err);
+//     res.status(500).send('Server Error');
+//   }
+// });
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+router.get('/producttypes/:type_id', async (req, res) => {
+  try {
+    const typeId = req.params.type_id;
+
+    // Validate product ID
+    if (isNaN(typeId)) {
+      return res.status(400).send('Invalid type ID');
+    }
+
+    const query = `
+      SELECT 
+        producttypes.type_id,
+        producttypes.name AS type_name,
+        producttypes.sku,
+        producttypes.discount,
+        producttypes.local_name,
+        producttypes.image_url,
+        inventory.quantity,
+        inventory.price,
+        producttypes.unit AS unit
+      FROM producttypes
+      LEFT JOIN inventory ON producttypes.type_id = inventory.type_id
+      WHERE producttypes.type_id = ?
+    `;
+
+    // Execute the query
+    const [results] = await req.db.query(query, [typeId]);
+
+    // Check if results are empty
+    if (results.length === 0) {
+      return res.status(404).send('No product types found for the given type ID');
+    }
+
+    // Return the results
+    res.json(results);
+  } catch (err) {
+    console.error('Error fetching product types:', err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+
+
 
 
 // Retrieve producttypes by Product ID
@@ -854,41 +1017,25 @@ router.patch('/orders/:id/status', async (req, res) => {
 
 
 
+router.get('/order-items/:order_id', async (req, res) => {
+  const { order_id } = req.params;
 
-// router.patch('/orders/:id/status', async (req, res) => {
-//   const { id } = req.params;
-//   const { status } = req.body;
+  try {
+    const orderItems = await req.db.query(
+      'SELECT * FROM order_items WHERE order_id = ?',
+      [order_id]
+    );
 
-//   const ALLOWED = ['pending','processed','shipped','delivered','cancelled','refunded'];
-//   if (!ALLOWED.includes(status)) {
-//     return res.status(400).json({ error: 'Invalid order status' });
-//   }
+    if (orderItems.length === 0) {
+      return res.status(404).json({ message: 'No items found for this order' });
+    }
 
-//   try {
-//     // Update
-//     const [updateInfo] = await req.db.query(
-//       'UPDATE orders SET status = ? WHERE order_id = ?',
-//       [status, id]
-//     );
-//     if (updateInfo.affectedRows === 0) {
-//       return res.status(404).json({ error: 'Order not found' });
-//     }
-
-//     console.error(updateInfo);
-
-//     // Read back the new value
-//     const rows = await req.db.query(
-//       'SELECT status FROM orders WHERE order_id = ?',
-//       [id]
-//     );
-//     const row = rows[0];
-
-//     res.json({ id, newStatus: row.status });
-//   } catch (err) {
-//     console.error('Order‑status route error:', err);
-//     res.status(500).json({ error: 'Server error' });
-//   }
-// });
+    res.status(200).json({ orderItems });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server error');
+  }
+});
 
 
 
@@ -1268,6 +1415,30 @@ router.patch('/availability/:table/:id', async (req, res) => {
     res.status(500).json({ error: 'Server error' });
   }
 });
+
+
+
+
+router.get('/billingaddress/:id', async (req, res) => {
+  const { id } = req.params;
+
+  const query = `
+    SELECT * FROM billingaddresses 
+    WHERE user_id = ? 
+    ORDER BY id ASC
+  `;
+
+  try {
+    // Convert db.query to a promise if not already using a promise-based driver
+    const [results] = await req.db.query(query, [id]);
+
+    res.json(results); // Return retrieved rows
+  } catch (err) {
+    console.error('Error fetching billing addresses:', err.message);
+    res.status(500).json({ error: 'Server Error' });
+  }
+});
+
 
 
 module.exports = router;
