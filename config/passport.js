@@ -1,10 +1,18 @@
 // config/passport.js
-const passport = require('passport');
-const GoogleStrategy = require('passport-google-oauth20').Strategy;
-const FacebookStrategy = require('passport-facebook').Strategy;
-const db = require('../db');
+// const passport = require('passport');
+// const GoogleStrategy = require('passport-google-oauth20').Strategy;
+// const FacebookStrategy = require('passport-facebook').Strategy;
+// const db = require('./db');
 
-require('dotenv').config();
+// require('dotenv').config();
+
+import passport from 'passport';
+import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
+import { Strategy as FacebookStrategy } from 'passport-facebook';
+import db from './db.js';
+
+import dotenv from 'dotenv';
+dotenv.config();
 
 passport.serializeUser((user, done) => {
     done(null, user.id);
@@ -91,4 +99,4 @@ passport.use(new FacebookStrategy({
 	}
 }));
 
-module.exports = passport;
+export default passport;

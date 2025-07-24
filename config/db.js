@@ -1,6 +1,10 @@
 // db.js
-const mysql = require('mysql2');
-require('dotenv').config();
+// require('dotenv').config();
+import mysql from 'mysql2';
+import dotenv from 'dotenv';
+dotenv.config();
+
+
 
 let pool;
 
@@ -20,7 +24,7 @@ let pool;
 // }
 // module.exports = global.mysqlPool;
 
-module.exports = {
+export default {
   query: (sql, params) => {
     return new Promise((resolve, reject) => {
       pool.query(sql, params, (err, results) => {

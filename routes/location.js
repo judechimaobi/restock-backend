@@ -1,8 +1,7 @@
 // const express = require('express');
-// const app = express();
-// app.use(express.json());
+import express from 'express';
 
-const express = require('express');
+
 const router = express.Router();
 
 //Enugu
@@ -45,4 +44,7 @@ router.get('/allowed-location', (req, res) => {
   // This endpoint can be used to get the allowed location for the frontend
   res.json({ lat: ALLOWED_LAT, lon: ALLOWED_LON, radius: RADIUS_KM });
 });
-module.exports = router;
+
+
+// module.exports = router;
+export default router;

@@ -1,12 +1,27 @@
-// routes/auth.js
-const express = require('express');
+// const express = require('express');
+// const router = express.Router();
+// const bcrypt = require('bcrypt');
+// const jwt = require('jsonwebtoken');
+// const passport = require('passport');
+// const crypto = require('crypto');
+// const nodemailer = require('nodemailer');
+// const { OAuth2Client } = require('google-auth-library');
+// const { generateTokens } = require('../utils/tokenUtils');
+
+// const cookieParser = require('cookie-parser');
+
+import express from 'express';
+
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import passport from 'passport';
+import crypto from 'crypto';
+import nodemailer from 'nodemailer';
+import { OAuth2Client } from 'google-auth-library';
+import { generateTokens } from '../utils/tokenUtils.js';
+import { CookieStorage, CivicAuth, buildLogoutRedirectUrl, isLoggedIn } from '@civic/auth/server';
+import cookieParser from 'cookie-parser';
 const router = express.Router();
-const bcrypt = require('bcrypt');
-const jwt = require('jsonwebtoken');
-const passport = require('passport');
-const crypto = require('crypto');
-const nodemailer = require('nodemailer');
-const { OAuth2Client } = require('google-auth-library');
 
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
@@ -14,9 +29,10 @@ const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 const ENCRYPTION_KEY = crypto.randomBytes(32);
 const IV_LENGTH = 16;
 
+// Health check
 router.get("/", (req, res) => res.send("Auth is connected."));
 
-// Encrypt Function
+// Encrypt/Decrypt
 const encrypt = (text) => {
   const iv = crypto.randomBytes(IV_LENGTH);
   const cipher = crypto.createCipheriv("aes-256-cbc", Buffer.from(ENCRYPTION_KEY), iv);
@@ -25,7 +41,6 @@ const encrypt = (text) => {
   return `${iv.toString("hex")}:${encrypted}`;
 };
 
-// Decrypt Function
 const decrypt = (encryptedText) => {
   const [ivHex, encryptedData] = encryptedText.split(":");
   const iv = Buffer.from(ivHex, "hex");
@@ -35,60 +50,65 @@ const decrypt = (encryptedText) => {
   return decrypted;
 };
 
-
-// Middleware to protect routes
+// JWT auth middleware
 const authenticateToken = (req, res, next) => {
-    const authHeader = req.headers['authorization'];
-    const token = authHeader && authHeader.split(' ')[1];
-    if (!token) return res.sendStatus(401);
-    jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
-        if (err) return res.sendStatus(403);
-        req.user = user;
-        next();
-    });
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  if (!token) return res.sendStatus(401);
+  jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
+    if (err) return res.sendStatus(403);
+    req.user = user;
+    next();
+  });
 };
 
-router.post('/signup', async (req, res) => {
-  // console.log("FINE 1")
-  const { email, password, firstName, lastName} = req.body;
+// Refresh Token Endpoint
+router.post('/refresh-token', async (req, res) => {
+  const { refreshToken } = req.body;
+  if (!refreshToken) return res.status(401).json({ message: 'No refresh token provided' });
+
   try {
-    let userExists;
-    userExists = await req.db.query('SELECT * FROM users WHERE email = ?', [email]);
-    
+    const payload = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
+    const tokens = generateTokens({ id: payload.id });
+
+    res.status(200).json(tokens);
+  } catch (err) {
+    return res.status(403).json({ message: 'Invalid or expired refresh token' });
+  }
+});
+
+// Signup
+router.post('/signup', async (req, res) => {
+  const { email, password, firstName, lastName } = req.body;
+
+  try {
+    const userExists = await req.db.query('SELECT * FROM users WHERE email = ?', [email]);
     if (userExists[0]) {
       return res.status(400).json({ message: 'User already exists' });
     }
-    // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
-     // Insert new user based on the type of input
-     await req.db.query('INSERT INTO users (email, password, first_name, last_name) VALUES (?, ?, ?, ?)', [email, hashedPassword, firstName, lastName]);
-    // Retrieve the newly created user
-    const newUserRes = await req.db.query(
-      'SELECT * FROM users WHERE email = ?', [email]
+    await req.db.query(
+      'INSERT INTO users (email, password, first_name, last_name) VALUES (?, ?, ?, ?)',
+      [email, hashedPassword, firstName, lastName]
     );
+    const newUserRes = await req.db.query('SELECT * FROM users WHERE email = ?', [email]);
     const newUser = newUserRes[0];
-    // Generate JWT
-    const token = jwt.sign({ id: newUser.id }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    res.json({ token, user: newUser });
+
+    const { accessToken, refreshToken } = generateTokens({ id: newUser.id });
+
+    res.json({ user: newUser, accessToken, refreshToken });
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server error');
   }
 });
 
-
 // Login
 router.post('/login', async (req, res) => {
   const { email, password } = req.body;
-  // console.log(req.body);
+
   try {
-    // Check if user exists
-    let userRes = await req.db.query('SELECT * FROM users WHERE email = ?', [email]);
-    
-    // Check if phone number exists
-    // if (!userRes[0]) {
-    //   userRes = await req.db.query('SELECT * FROM users WHERE phone = ?', [email]);
-    // }
+    const userRes = await req.db.query('SELECT * FROM users WHERE email = ?', [email]);
     const user = userRes[0];
 
     if (!user) {
@@ -105,40 +125,81 @@ router.post('/login', async (req, res) => {
 
     await req.db.query('UPDATE users SET last_log_in = NOW() WHERE id = ?', [user.id]);
 
+    const { accessToken, refreshToken } = generateTokens({ id: user.id });
 
-    // Generate JWT
-    const token = jwt.sign({ id: user.id }, process.env.JWT_SECRET, { expiresIn: '1h' });
-
-    res.json({ token, user });
+    res.json({ user, accessToken, refreshToken });
   } catch (err) {
-      console.error(err.message);
-      res.status(500).send('Server error');
+    console.error(err.message);
+    res.status(500).send('Server error');
   }
 });
 
-// Recover Password
-// router.post('/recover-password', async (req, res) => {
-//   const { email } = req.body;
-  
-//   try {
-//     // Check if user exists
-//     const userRes = await req.db.query('SELECT * FROM users WHERE email = ?', [email]);
-//     const user = userRes[0]; // Adjust for SQL result format
-    
-//     if (user.length === 0) {
-//       return res.status(400).json({ message: 'User does not exist' });
-//     }
-    
-//     // console.log(email, user);
-//     // TODO: Implement email sending with a reset token
-//     // For simplicity, we'll assume password reset is done
 
-//     res.json({ message: 'Password recovery instructions sent to your email.' });
-//   } catch (err) {
-//     console.error(err.message);
-//     res.status(500).send('Server error');
-//   }
-// });
+
+router.post('/civic-login', async (req, res) => {
+  const { idToken } = req.body;
+  if (!idToken) {
+    return res.status(400).json({ message: 'idToken required' });
+  }
+
+  try {
+    // 1. Import CivicAuth from ESM Civic SDK
+    // const { CivicAuth } = await import('@civic/auth/server');
+    const { CookieStorage, CivicAuth } = await import('@civic/auth/server');
+
+    // 2. Lightweight no-op session storage
+    class MemoryStorage {
+      async get()    { return undefined; }
+      async set()    { /* no-op */ }
+      async delete() { /* no-op */ }
+    }
+
+    // 3. Create CivicAuth instance
+    const civic = new CivicAuth(
+      new MemoryStorage(),
+      {
+        clientId: process.env.EXPO_PUBLIC_CLIENTID, // must match your mobile app clientId 
+        issuer: 'https://auth.civic.com/oauth',
+        jwksUri: 'https://auth.civic.com/oauth/.well-known/jwks.json',
+        audience: process.env.EXPO_PUBLIC_CLIENTID,
+      } 
+    );
+
+    console.log("idToken: ", idToken);
+    console.log("civic: ", civic);
+    // console.log("civic: ", civic)
+
+    // 4. Verify Civic ID token (signature, exp, aud, iss validated)
+    // const claims = await civic.verifyIdToken(idToken);
+    const claims = await civic.getUserFromIdToken(idToken);
+
+    const email = claims.email?.toLowerCase();
+    const firstName = claims.given_name || '';
+    const lastName = claims.family_name || '';
+
+    // 5. Upsert user into DB
+    let [user] = await req.db.query('SELECT * FROM users WHERE email = ?', [email]);
+
+    if (!user) {
+      await req.db.query(
+        'INSERT INTO users (email, password, first_name, last_name) VALUES (?, NULL, ?, ?)',
+        [email, firstName, lastName]
+      );
+      [user] = await req.db.query('SELECT * FROM users WHERE email = ?', [email]);
+    }
+
+    await req.db.query('UPDATE users SET last_log_in = NOW() WHERE id = ?', [user.id]);
+
+    // 6. Return app tokens (same as email/password login)
+    const { accessToken, refreshToken } = generateTokens({ id: user.id });
+    return res.json({ user, accessToken, refreshToken });
+
+  } catch (err) {
+    console.error('Civic login failed:', err);
+    return res.status(401).json({ message: 'Invalid Civic token' });
+  }
+});
+
 
 
 router.post('/recover-password', async (req, res) => {
@@ -739,4 +800,5 @@ router.post("/add-payment-method", async (req, res) => {
 
 
 
-module.exports = router;
+// module.exports = router;
+export default router;

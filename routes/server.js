@@ -1,6 +1,10 @@
-const express = require('express');
+// const express = require('express');
+import express from 'express';
+import axios from 'axios';
+
 const router = express.Router();
-const axios = require("axios");
+
+
 
 router.get("/", (req, res) => res.send("Server is connected."));
 
@@ -9,20 +13,18 @@ router.post("/send-notification", async (req, res) => {
   // console.log("ROUTE HIT!", req.body)
 
   if (!expoPushToken) {
-      return res.status(400).json({ error: "Expo push token is required" });
+    return res.status(400).json({ error: "Expo push token is required" });
   }
-
   try {
-      const response = await axios.post("https://exp.host/--/api/v2/push/send", {
-          to: expoPushToken,
-          title: title || "Notification",
-          body: message || "You have a new message!",
-          sound: "default",
-      }, {
-          headers: { "Content-Type": "application/json" },
-      });
-
-      return res.json({ success: true, data: response.data });
+    const response = await axios.post("https://exp.host/--/api/v2/push/send", {
+        to: expoPushToken,
+        title: title || "Notification",
+        body: message || "You have a new message!",
+        sound: "default",
+    }, {
+        headers: { "Content-Type": "application/json" },
+    });
+    return res.json({ success: true, data: response.data });
   } catch (error) {
       return res.status(500).json({ error: error.message });
   }
@@ -329,7 +331,6 @@ router.post('/create-order', async (req, res) => {
     total,
     vat,
     DELIVERY_FEE,
-    grand_total,
     payment_status 
   } = req.body;
 
@@ -339,8 +340,8 @@ router.post('/create-order', async (req, res) => {
     }
     // Insert Order
     const orderRes = await req.db.query(
-      'INSERT INTO orders (user_id, subtotal, vat, delivery_fee, total, grand_total, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [user_id, subtotal, vat, DELIVERY_FEE, total, grand_total, payment_status]
+      'INSERT INTO orders (user_id, subtotal, vat, delivery_fee, total, payment_status) VALUES (?, ?, ?, ?, ?, ?)',
+      [user_id, subtotal, vat, DELIVERY_FEE, total, payment_status]
     );
 
     const orderId = orderRes.insertId;
@@ -358,12 +359,6 @@ router.post('/create-order', async (req, res) => {
           [orderId, item.type_id, item.quantity, validPrice]
         );
       } else if (item.bundle_id) {
-        // Handle bundles (Method 1: Use a special type_id OR Method 2: Store in a separate table)
-        // await req.db.query(
-        //   'INSERT INTO order_items (order_id, type_id, quantity, unit_price) VALUES (?, ?, ?, ?)',
-        //   [orderId, `bundle_${item.bundle_id}`, item.quantity, validPrice]
-        // );
-
         // Alternatively, store bundles separately (if needed)
         await req.db.query(
           'INSERT INTO order_bundles (order_id, bundle_id, quantity, unit_price) VALUES (?, ?, ?, ?)',
@@ -380,64 +375,6 @@ router.post('/create-order', async (req, res) => {
     res.status(500).send('Server error');
   }
 });
-
-
-
-
-
-
-
-
-
-
-// router.post('/create-order', async (req, res) => {
-//   const { 
-//     user_id, 
-//     items, 
-//     subtotal,
-//     total,
-//     vat,
-//     DELIVERY_FEE,
-//     grand_total,
-//     payment_status } = req.body;
-//   // console.log("ROUTE HIT! ID: ", user_id, total_price);
-//   try {
-//     if (!user_id) {
-//       return res.status(400).json({ message: 'User ID is required' });
-//     }
-
-//     // const subtotal = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-//     // const VAT_RATE = 0.075;
-//     // const vat = subtotal * VAT_RATE;
-//     // const DELIVERY_FEE = 500;
-
-//     // const total_price = subtotal + vat + DELIVERY_FEE;
-
-//     const orderRes = await req.db.query(
-//       'INSERT INTO orders (user_id, subtotal, vat, delivery_fee, total, grand_total, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?)',
-//       [user_id, subtotal, vat, DELIVERY_FEE, total, grand_total, payment_status]
-//     );
-
-//     const orderId = orderRes.insertId;
-
-//     // Insert order items
-//     for (const item of items) {
-//       const validPrice = parseFloat(item.price);
-//       if (isNaN(validPrice)) {
-//         return res.status(400).json({ message: `Invalid price for type_id: ${item.type_id}` });
-//       }
-//       await req.db.query(
-//         'INSERT INTO order_items (order_id, type_id, quantity, unit_price) VALUES (?, ?, ?, ?)',
-//         [orderId, item.type_id, item.quantity, validPrice]
-//       );
-//     }
-
-//     res.status(201).json({ message: 'Order created successfully', order_id: orderId });
-//   } catch (err) {
-//     console.error(err.message);
-//     res.status(500).send('Server error');
-//   }
-// });
 
 
 
@@ -702,32 +639,24 @@ router.post('/create_bundle', async (req, res) => {
 
 
 
-
-
 router.post('/create-transaction', async (req, res) => {
-  const { order_id, email, amount, payment_method } = req.body;
+  const { user_id, tnx_id, order_id, tnx_ref, amount, status } = req.body;
+
+  if (!user_id || !tnx_id || !tnx_ref || !amount || !status) {
+    return res.status(400).json({ message: 'Missing required transaction data' });
+  }
+
+  const orderIdToUse = order_id || null;
 
   try {
-    // Get user ID
-    const userRes = await req.db.query('SELECT id FROM users WHERE email = ?', [email]);
-    const user = userRes[0];
-
-    if (!user) {
-      return res.status(400).json({ message: 'User does not exist' });
-    }
-
-    // Insert into transactions
-    await req.db.query('INSERT INTO transactions (order_id, user_id, amount, status, payment_method) VALUES (?, ?, ?, ?, ?)', [
-      order_id,
-      user.id,
-      amount,
-      'pending', // Initial status
-      payment_method,
-    ]);
+    await req.db.query(
+      'INSERT INTO transactions (user_id, tnx_id, order_id, tnx_ref, amount, status) VALUES (?, ?, ?, ?, ?, ?)',
+      [user_id, tnx_id, orderIdToUse, tnx_ref, amount, status]
+    );
 
     res.status(201).json({ message: 'Transaction recorded' });
   } catch (err) {
-    console.error(err.message);
+    console.error(err.sqlMessage || err.message || err);
     res.status(500).send('Server error');
   }
 });
@@ -886,4 +815,5 @@ router.get('/search/:query', async (req, res) => {
 
 
 
-module.exports = router;
+// module.exports = router;
+export default router;
